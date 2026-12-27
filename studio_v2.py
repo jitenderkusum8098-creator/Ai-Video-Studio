@@ -83,7 +83,9 @@ async def create(photos:list[UploadFile]=File(...),broll:list[UploadFile]=File([
     chosen=None
     for doc in docs:
      lic=(doc.get("licenseurl") or "").lower()
-     if not any(x in lic for x in ("creativecommons.org/licenses/by","creativecommons.org/publicdomain","creativecommons.org/zero","creativecommons.org/licenses/by-sa")): continue
+     # Permit only licences suitable for reuse and editing; reject NC and ND variants.
+     allowed=("creativecommons.org/licenses/by/4.0","creativecommons.org/licenses/by/3.0","creativecommons.org/licenses/by-sa/4.0","creativecommons.org/licenses/by-sa/3.0","creativecommons.org/publicdomain/zero/1.0","creativecommons.org/publicdomain/mark/1.0")
+     if not any(x in lic for x in allowed): continue
      ident=doc.get("identifier")
      if not ident: continue
      meta_req=urllib.request.Request("https://archive.org/metadata/"+urllib.parse.quote(ident),headers={"User-Agent":"JX-AI-Video-Studio/1.0"})
@@ -128,7 +130,8 @@ async def create(photos:list[UploadFile]=File(...),broll:list[UploadFile]=File([
    if subtitle.strip():
     t=work/"sub.txt"; t.write_text(subtitle.strip(),encoding="utf-8")
     fs.append(f"drawtext=textfile='{t}':fontcolor=white:fontsize=28:box=1:boxcolor=black@.3:boxborderw=10:x=(w-text_w)/2:y=h*.20:enable='between(t,0,7)'")
-   tmp=OUT/f"{job}_txt.mp4"; run(["ffmpeg","-y","-i",str(dest),"-vf",",".join(fs),"-c:v","libx264","-preset",preset,"-crf","21","-an",str(tmp)]); dest.unlink(); tmp.rename(dest); notes.append("Title/subtitle applied")
+   if fs:
+    tmp=OUT/f"{job}_txt.mp4"; run(["ffmpeg","-y","-i",str(dest),"-vf",",".join(fs),"-c:v","libx264","-preset",preset,"-crf","21","-an",str(tmp)]); dest.unlink(); tmp.rename(dest); notes.append("Title/subtitle applied")
   if (music and music.filename) or (voiceover and voiceover.filename):
    inputs=["-i",str(dest)]; labels=[]; filters=[]
    if music and music.filename:
