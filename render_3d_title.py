@@ -11,6 +11,10 @@ sc.render.image_settings.file_format = "PNG"
 sc.render.image_settings.color_mode = "RGBA"
 sc.render.film_transparent = True
 cu = bpy.data.curves.new("Extruded title", "FONT")
+# Noto Sans Devanagari is installed in the container for Hindi titles.
+font_path = "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf"
+if os.path.exists(font_path):
+    cu.font = bpy.data.fonts.load(font_path)
 cu.body = os.environ.get("JX_TITLE", "JX STUDIO")
 cu.align_x = "CENTER"
 cu.align_y = "CENTER"
