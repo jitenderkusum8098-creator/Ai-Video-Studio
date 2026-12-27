@@ -10,7 +10,33 @@ PAGE="""<!doctype html><html lang="hi"><head><meta charset="utf-8"><meta name="v
 *{box-sizing:border-box}body{margin:0;background:#0b0d10;color:#f5f5f5;font:16px Arial}.wrap{max-width:720px;margin:28px auto;padding:18px}.panel{background:#171a20;border:1px solid #343943;border-radius:20px;padding:24px;margin:18px 0}.gold{color:#dfc274;letter-spacing:2px;font-size:13px}h1{margin:12px 0;font-size:30px}.sub{color:#aaa;line-height:1.6}label{display:block;margin:20px 0 9px;color:#e8d18a;font-weight:bold}.upload{width:100%;padding:18px 12px;border-radius:12px;background:#0c0e12;color:#fff;border:1px dashed #b99b51;font-size:15px}button{width:100%;padding:17px;margin-top:24px;background:#d9b65d;border:0;border-radius:12px;font-weight:bold;font-size:17px;color:#111}button:disabled{opacity:.6}#status{margin-top:18px;white-space:pre-wrap;line-height:1.6}video{width:100%;margin-top:15px;border-radius:12px}a{color:#e4c56c}.hint{font-size:13px;color:#999;line-height:1.6}.count{color:#aaa;font-size:13px;margin-top:8px}</style></head><body><main class="wrap"><div class="gold">JX AI VIDEO STUDIO</div><h1>अपनी यादों की वीडियो बनाएं</h1><p class="sub">बस अपनी फोटो या वीडियो अपलोड करें। एडिटिंग अपने-आप होगी और आपकी तैयार वीडियो आपको मिल जाएगी।</p><form class="panel" id="f">
 <label>अपनी Photos अपलोड करें</label><input class="upload" type="file" name="photos" accept="image/*" multiple><div class="count">एक साथ कई फोटो चुन सकते हैं।</div>
 <label>या अपनी Videos अपलोड करें</label><input class="upload" type="file" name="broll" accept="video/*" multiple><div class="count">एक या एक से ज़्यादा वीडियो क्लिप चुन सकते हैं।</div>
-<button id="go">मेरी वीडियो बनाएं</button><div id="status"></div></form><p class="hint">हम अपने-आप वीडियो का फॉर्मेट, फोटो मोशन, ट्रांज़िशन और एडिटिंग सेट करेंगे। कृपया वीडियो तैयार होने तक यह पेज खुला रखें।</p></main><script>const f=document.getElementById('f'),b=document.getElementById('go'),s=document.getElementById('status');f.onsubmit=async e=>{e.preventDefault();const p=f.querySelector('[name=photos]').files,v=f.querySelector('[name=broll]').files;if(!p.length&&!v.length){s.textContent='पहले कम-से-कम एक फोटो या वीडियो चुनें।';return}b.disabled=true;b.textContent='आपकी वीडियो बन रही है…';s.textContent='आपकी फोटो और वीडियो अपने-आप एडिट हो रही हैं। कृपया पेज खुला रखें।';try{const r=await fetch('/create',{method:'POST',body:new FormData(f)}),j=await r.json();if(!r.ok)throw Error(j.detail||'वीडियो नहीं बन पाई');s.innerHTML='आपकी वीडियो तैयार है! <a href="'+j.download+'">वीडियो डाउनलोड करें</a><video controls playsinline src="'+j.download+'"></video>'}catch(x){s.textContent='समस्या: '+x.message}finally{b.disabled=false;b.textContent='मेरी वीडियो बनाएं'}};</script></body></html>"""
+<button id="go">मेरी वीडियो बनाएं</button><div id="status"></div></form><p class="hint">हम अपने-आप वीडियो का फॉर्मेट, फोटो मोशन, ट्रांज़िशन और एडिटिंग सेट करेंगे। कृपया वीडियो तैयार होने तक यह पेज खुला रखें।</p></main><script>
+const f=document.getElementById('f'),b=document.getElementById('go'),s=document.getElementById('status');
+async function shrinkPhoto(file){
+ try{
+  const bmp=await createImageBitmap(file),scale=Math.min(1,1600/Math.max(bmp.width,bmp.height));
+  const canvas=document.createElement('canvas');canvas.width=Math.round(bmp.width*scale);canvas.height=Math.round(bmp.height*scale);
+  canvas.getContext('2d').drawImage(bmp,0,0,canvas.width,canvas.height);bmp.close();
+  const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.82));
+  return blob&&blob.size<file.size?new File([blob],file.name.replace(/\\.[^.]+$/,'')+'.jpg',{type:'image/jpeg'}):file;
+ }catch(_){return file}
+}
+f.onsubmit=async e=>{
+ e.preventDefault();const photos=[...f.querySelector('[name=photos]').files],videos=[...f.querySelector('[name=broll]').files];
+ if(!photos.length&&!videos.length){s.textContent='पहले कम-से-कम एक फोटो या वीडियो चुनें।';return}
+ b.disabled=true;b.textContent='फोटो तैयार हो रही हैं…';
+ try{
+  const data=new FormData(f);data.delete('photos');
+  for(let i=0;i<photos.length;i++){s.textContent='फोटो छोटी की जा रही हैं… '+(i+1)+'/'+photos.length;const file=await shrinkPhoto(photos[i]);data.append('photos',file,file.name)}
+  const total=[...videos].reduce((n,x)=>n+x.size,0)+photos.reduce((n,x)=>n+x.size,0);
+  if(total>90*1024*1024&&!photos.length)throw Error('वीडियो फाइलें बहुत बड़ी हैं। कृपया छोटी वीडियो चुनें (कुल 90 MB से कम)।');
+  s.textContent='फाइलें अपलोड हो रही हैं। कृपया पेज खुला रखें…';b.textContent='अपलोड / एडिटिंग चल रही है…';
+  const r=await fetch('/create',{method:'POST',body:data}),j=await r.json();
+  if(!r.ok)throw Error(j.detail||'वीडियो नहीं बन पाई');
+  s.innerHTML='आपकी वीडियो तैयार है! <a href="'+j.download+'">वीडियो डाउनलोड करें</a><video controls playsinline src="'+j.download+'"></video>';
+ }catch(x){s.textContent='समस्या: '+x.message}
+ finally{b.disabled=false;b.textContent='मेरी वीडियो बनाएं'}
+};</script></body></html>"""
 VEXT={".mp4",".mov",".mkv",".webm",".m4v",".avi"}; IEXT={".jpg",".jpeg",".png",".webp"}; AEXT={".mp3",".wav",".m4a",".aac",".ogg",".flac"}
 def run(a):
  p=subprocess.run(a,capture_output=True,text=True)
