@@ -17,11 +17,23 @@ def run(a):
  if p.returncode: raise RuntimeError((p.stderr or p.stdout)[-1800:])
  return p.stdout
 async def save(u,p,exts,limit):
- e=Path(u.filename or "").suffix.lower()
- if e not in exts: raise HTTPException(400,"Unsupported file format")
+ raw_name=(u.filename or "").replace("\\","/").split("/")[-1].strip()
+ e=Path(raw_name).suffix.lower()
+ mime=(u.content_type or "").lower()
+ # Mobile browsers sometimes send a missing or non-standard extension.
+ if e not in exts:
+  if any(x in exts for x in VEXT) and mime.startswith("video/"):
+   e={ "video/mp4":".mp4", "video/quicktime":".mov", "video/webm":".webm", "video/x-matroska":".mkv", "video/3gpp":".3gp" }.get(mime,".mp4")
+   exts=exts | {e}
+  elif any(x in exts for x in IEXT) and mime.startswith("image/"):
+   e={ "image/jpeg":".jpg", "image/png":".png", "image/webp":".webp" }.get(mime,".jpg")
+   exts=exts | {e}
+  else:
+   raise HTTPException(400,f"Unsupported file format: {e or 'missing extension'} ({mime or 'unknown type'})")
  d=await u.read()
  if not d: raise HTTPException(400,"Empty upload")
  if len(d)>limit: raise HTTPException(413,"File is too large")
+ p=p.with_suffix(e)
  p.write_bytes(d); return p
 def vf(w,h,motion,look,fade,dur,photo,visual_fx):
  f=[f"scale={w*2}:{h*2}:force_original_aspect_ratio=increase",f"crop={w*2}:{h*2}"]
