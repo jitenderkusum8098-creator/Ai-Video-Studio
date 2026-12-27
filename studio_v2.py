@@ -1,0 +1,87 @@
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException
+from fastapi.responses import HTMLResponse, FileResponse
+from pathlib import Path
+import subprocess, uuid, shutil, json, re
+
+app=FastAPI(title="JX AI Video Studio")
+ROOT=Path("/tmp"); UP=ROOT/"jx_uploads"; OUT=ROOT/"jx_outputs"
+UP.mkdir(exist_ok=True); OUT.mkdir(exist_ok=True)
+PAGE="""<!doctype html><html lang="hi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>JX AI Video Studio</title><style>
+*{box-sizing:border-box}body{margin:0;background:#0b0d10;color:#f5f5f5;font:15px Arial}.wrap{max-width:900px;margin:24px auto;padding:18px}.panel{background:#171a20;border:1px solid #343943;border-radius:18px;padding:22px;margin:16px 0}.gold{color:#dfc274}h1{margin:8px 0}h2{font-size:18px;color:#e5c875;margin:22px 0 8px}p{color:#aaa;line-height:1.5}label{display:block;margin:14px 0 7px;color:#ddd}input,select{width:100%;padding:12px;border-radius:9px;background:#0c0e12;color:white;border:1px solid #414650}button{width:100%;padding:15px;margin-top:20px;background:#d9b65d;border:0;border-radius:10px;font-weight:bold;font-size:16px}button:disabled{opacity:.6}#status{margin-top:18px;white-space:pre-wrap}video{width:100%;margin-top:15px}.hint{font-size:12px;color:#999}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:600px){.grid{grid-template-columns:1fr}}a{color:#e4c56c}</style></head><body><main class="wrap"><div class="gold">JX AI VIDEO STUDIO</div><h1>Professional AI Video Studio</h1><p>Motion • B-roll • Text • Transitions • Cinematic Look • Music</p><form class="panel" id="f">
+<h2>1. Media</h2><label>Main photos</label><input type="file" name="photos" accept="image/*" multiple required><label>B-roll video clips (optional)</label><input type="file" name="broll" accept="video/*" multiple><label>Reference video analysis (optional)</label><input type="file" name="reference" accept="video/*"><label>Background music (optional)</label><input type="file" name="music" accept="audio/*">
+<h2>2. Motion & Format</h2><div class="grid"><div><label>Format</label><select name="ratio"><option>9:16</option><option>16:9</option><option>1:1</option></select></div><div><label>Photo duration</label><select name="seconds"><option>3</option><option selected>4</option><option>5</option><option>6</option></select></div><div><label>Motion</label><select name="motion"><option value="zoom_in">Cinematic Zoom In</option><option value="zoom_out">Zoom Out</option><option value="pan">Pan</option><option value="none">No Motion</option></select></div><div><label>Transition</label><select name="transition"><option value="fade">Fade In / Out</option><option value="cut">Clean Cut</option></select></div></div>
+<h2>3. Text & Colour</h2><label>Main title</label><input name="title" maxlength="100" placeholder="Your video title"><label>Subtitle / tagline</label><input name="subtitle" maxlength="140" placeholder="Optional tagline"><div class="grid"><div><label>Text size</label><select name="text_style"><option value="cinematic">Cinematic</option><option value="bold">Bold</option><option value="minimal">Minimal</option></select></div><div><label>Colour grading</label><select name="look"><option value="natural">Natural</option><option value="cinematic">Cinematic Contrast</option><option value="warm">Warm Golden</option><option value="cool">Cool Blue</option><option value="bw">Black & White</option></select></div></div>
+<h2>4. Audio & Export</h2><div class="grid"><div><label>Music volume</label><select name="music_volume"><option value=".15">15% Soft</option><option value=".30" selected>30% Balanced</option><option value=".5">50% Loud</option></select></div><div><label>Render quality</label><select name="quality"><option value="fast">Fast</option><option value="high" selected>High Quality</option></select></div></div><button id="go">Create Professional Video</button><div id="status"></div></form><p class="hint">This version applies effects to uploaded media. AI-generated footage, automatic online B-roll search, true 3D/VFX and AI voice generation need separate AI services and are not claimed as active.</p></main><script>const f=document.getElementById('f'),b=document.getElementById('go'),s=document.getElementById('status');f.onsubmit=async e=>{e.preventDefault();b.disabled=true;b.textContent='Rendering…';s.textContent='Video render ho raha hai. Tab band na karein.';try{const r=await fetch('/create',{method:'POST',body:new FormData(f)}),j=await r.json();if(!r.ok)throw Error(j.detail||'Render failed');s.innerHTML='Video ready! <a href="'+j.download+'">Download MP4</a><video controls src="'+j.download+'"></video><p>'+j.note+'</p>'}catch(x){s.textContent='Error: '+x.message}finally{b.disabled=false;b.textContent='Create Professional Video'}};</script></body></html>"""
+VEXT={".mp4",".mov",".mkv",".webm",".m4v",".avi"}; IEXT={".jpg",".jpeg",".png",".webp"}; AEXT={".mp3",".wav",".m4a",".aac",".ogg",".flac"}
+def run(a):
+ p=subprocess.run(a,capture_output=True,text=True)
+ if p.returncode: raise RuntimeError((p.stderr or p.stdout)[-1800:])
+ return p.stdout
+async def save(u,p,exts,limit):
+ e=Path(u.filename or "").suffix.lower()
+ if e not in exts: raise HTTPException(400,"Unsupported file format")
+ d=await u.read()
+ if not d: raise HTTPException(400,"Empty upload")
+ if len(d)>limit: raise HTTPException(413,"File is too large")
+ p.write_bytes(d); return p
+def vf(w,h,motion,look,fade,dur,photo):
+ f=[f"scale={w*2}:{h*2}:force_original_aspect_ratio=increase",f"crop={w*2}:{h*2}"]
+ if photo:
+  n=dur*25
+  if motion=="zoom_out": f += [f"zoompan=z='max(zoom-0.0009,1.0)':d={n}:s={w}x{h}:fps=25"]
+  elif motion=="pan": f += [f"zoompan=z='1.10':x='(iw-iw/zoom)*on/{n}':y='(ih-ih/zoom)/2':d={n}:s={w}x{h}:fps=25"]
+  elif motion=="none": f += [f"scale={w}:{h}","fps=25"]
+  else: f += [f"zoompan=z='min(zoom+0.0018,1.12)':d={n}:s={w}x{h}:fps=25"]
+ else: f += [f"scale={w}:{h}:force_original_aspect_ratio=increase",f"crop={w}:{h}","fps=25"]
+ if look=="cinematic": f+=["eq=contrast=1.12:saturation=1.12:brightness=-0.015"]
+ elif look=="warm": f+=["colorbalance=rs=0.08:gs=0.02:bs=-0.06","eq=saturation=1.12:contrast=1.05"]
+ elif look=="cool": f+=["colorbalance=rs=-0.05:gs=0.01:bs=0.08"]
+ elif look=="bw": f+=["hue=s=0","eq=contrast=1.08"]
+ f+=["setsar=1","format=yuv420p"]
+ if fade=="fade": f+=["fade=t=in:st=0:d=0.25",f"fade=t=out:st={max(.1,dur-.3)}:d=.25"]
+ return ",".join(f)
+@app.get("/",response_class=HTMLResponse)
+def home(): return PAGE
+@app.get("/healthz")
+def health(): return {"ok":True,"service":"JX AI Video Studio","version":"2.0"}
+@app.get("/download/{name}")
+def download(name:str):
+ if not re.fullmatch(r"[a-f0-9]+_jx\.mp4",name): raise HTTPException(404,"Not found")
+ p=OUT/name
+ if not p.exists(): raise HTTPException(404,"Temporary output expired")
+ return FileResponse(p,media_type="video/mp4",filename=name)
+@app.post("/create")
+async def create(photos:list[UploadFile]=File(...),broll:list[UploadFile]=File([]),reference:UploadFile|None=File(None),music:UploadFile|None=File(None),ratio:str=Form("9:16"),seconds:int=Form(4),motion:str=Form("zoom_in"),transition:str=Form("fade"),look:str=Form("natural"),title:str=Form(""),subtitle:str=Form(""),text_style:str=Form("cinematic"),music_volume:float=Form(.3),quality:str=Form("high")):
+ if not shutil.which("ffmpeg") or not shutil.which("ffprobe"): raise HTTPException(500,"FFmpeg unavailable")
+ if not photos or len(photos)>30 or len(broll)>8: raise HTTPException(400,"Upload 1-30 photos and up to 8 B-roll clips")
+ if ratio not in {"9:16","16:9","1:1"} or motion not in {"zoom_in","zoom_out","pan","none"} or transition not in {"fade","cut"} or look not in {"natural","cinematic","warm","cool","bw"}: raise HTTPException(400,"Invalid settings")
+ job=uuid.uuid4().hex[:12]; work=UP/job; work.mkdir(parents=True,exist_ok=True); w,h={"9:16":(720,1280),"16:9":(1280,720),"1:1":(1080,1080)}[ratio]; seconds=max(2,min(8,seconds)); preset="ultrafast" if quality=="fast" else "medium"; parts=[]; notes=[]
+ try:
+  for i,u in enumerate(photos):
+   e=Path(u.filename or "").suffix.lower(); src=await save(u,work/f"p{i}{e}",IEXT,15*1024*1024); seg=work/f"p{i}.mp4"
+   run(["ffmpeg","-y","-loop","1","-i",str(src),"-vf",vf(w,h,motion,look,transition,seconds,True),"-t",str(seconds),"-an","-c:v","libx264","-preset",preset,"-crf","21","-pix_fmt","yuv420p","-r","25",str(seg)]); parts.append(seg)
+  for i,u in enumerate(broll):
+   e=Path(u.filename or "").suffix.lower(); src=await save(u,work/f"b{i}{e}",VEXT,150*1024*1024); meta=json.loads(run(["ffprobe","-v","error","-show_entries","format=duration","-of","json",str(src)])); dur=min(12,max(2,float(meta.get("format",{}).get("duration",4) or 4))); seg=work/f"b{i}.mp4"
+   run(["ffmpeg","-y","-i",str(src),"-vf",vf(w,h,"none",look,transition,dur,False),"-t",str(dur),"-an","-c:v","libx264","-preset",preset,"-crf","21","-pix_fmt","yuv420p","-r","25",str(seg)]); parts.append(seg)
+  listing=work/"concat.txt"; listing.write_text("".join("file '"+p.as_posix()+"'\n" for p in parts)); out=f"{job}_jx.mp4"; dest=OUT/out
+  run(["ffmpeg","-y","-f","concat","-safe","0","-i",str(listing),"-c:v","libx264","-preset",preset,"-crf","21","-pix_fmt","yuv420p","-r","25","-an",str(dest)])
+  if title.strip() or subtitle.strip():
+   fs=[]
+   if title.strip():
+    t=work/"title.txt"; t.write_text(title.strip(),encoding="utf-8"); size=52 if text_style=="bold" else 36 if text_style=="minimal" else 44
+    fs.append(f"drawtext=textfile='{t}':fontcolor=white:fontsize={size}:box=1:boxcolor=black@0.38:boxborderw=14:x=(w-text_w)/2:y=h*.12:enable='between(t,0,5)'")
+   if subtitle.strip():
+    t=work/"sub.txt"; t.write_text(subtitle.strip(),encoding="utf-8")
+    fs.append(f"drawtext=textfile='{t}':fontcolor=white:fontsize=28:box=1:boxcolor=black@.3:boxborderw=10:x=(w-text_w)/2:y=h*.20:enable='between(t,0,7)'")
+   tmp=OUT/f"{job}_txt.mp4"; run(["ffmpeg","-y","-i",str(dest),"-vf",",".join(fs),"-c:v","libx264","-preset",preset,"-crf","21","-an",str(tmp)]); dest.unlink(); tmp.rename(dest); notes.append("Title/subtitle applied")
+  if music and music.filename:
+   e=Path(music.filename or "").suffix.lower(); mp=await save(music,work/f"music{e}",AEXT,50*1024*1024); tmp=OUT/f"{job}_aud.mp4"; vol=max(0,min(1,music_volume))
+   run(["ffmpeg","-y","-i",str(dest),"-stream_loop","-1","-i",str(mp),"-map","0:v:0","-map","1:a:0","-c:v","copy","-af",f"volume={vol},afade=t=in:st=0:d=1","-shortest","-c:a","aac","-b:a","192k","-movflags","+faststart",str(tmp)]); dest.unlink(); tmp.rename(dest); notes.append("Background music mixed")
+  if broll: notes.append(f"{len(broll)} B-roll clip(s) added after photos")
+  if reference and reference.filename:
+   e=Path(reference.filename or "").suffix.lower(); rp=await save(reference,work/f"ref{e}",VEXT,150*1024*1024); m=json.loads(run(["ffprobe","-v","error","-show_entries","format=duration:stream=codec_type,width,height","-of","json",str(rp)])); vs=next((x for x in m.get("streams",[]) if x.get("codec_type")=="video"),{}); dur=float(m.get("format",{}).get("duration",0) or 0); notes.append(f"Reference analysed: {vs.get('width','?')}x{vs.get('height','?')}, {dur:.1f}s")
+  tmp=OUT/f"{job}_opt.mp4"; run(["ffmpeg","-y","-i",str(dest),"-c","copy","-movflags","+faststart",str(tmp)]); dest.unlink(); tmp.rename(dest)
+  return {"download":f"/download/{out}","note":"; ".join(notes) or "Motion, colour look and transition treatment applied."}
+ except HTTPException: raise
+ except Exception as e: raise HTTPException(500,str(e)[-1500:])
+ finally: shutil.rmtree(work,ignore_errors=True)
