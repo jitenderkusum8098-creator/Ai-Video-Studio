@@ -6,4 +6,4 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 RUN mkdir -p /tmp/jx_uploads /tmp/jx_outputs
 ENV PORT=10000
-CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-10000}"]
+CMD ["sh", "-c", "uvicorn studio_v2:app --host 0.0.0.0 --port ${PORT:-10000}"]
