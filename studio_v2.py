@@ -24,7 +24,7 @@ async def save(u,p,exts,limit):
  if not d: raise HTTPException(400,"Empty upload")
  if len(d)>limit: raise HTTPException(413,"File is too large")
  p.write_bytes(d); return p
-def vf(w,h,motion,look,fade,dur,photo):
+def vf(w,h,motion,look,fade,dur,photo,visual_fx):
  f=[f"scale={w*2}:{h*2}:force_original_aspect_ratio=increase",f"crop={w*2}:{h*2}"]
  if photo:
   n=dur*25
@@ -63,10 +63,10 @@ async def create(photos:list[UploadFile]=File(...),broll:list[UploadFile]=File([
  try:
   for i,u in enumerate(photos):
    e=Path(u.filename or "").suffix.lower(); src=await save(u,work/f"p{i}{e}",IEXT,15*1024*1024); seg=work/f"p{i}.mp4"
-   run(["ffmpeg","-y","-loop","1","-i",str(src),"-vf",vf(w,h,motion,look,transition,seconds,True),"-t",str(seconds),"-an","-c:v","libx264","-preset",preset,"-crf","21","-pix_fmt","yuv420p","-r","25",str(seg)]); parts.append(seg)
+   run(["ffmpeg","-y","-loop","1","-i",str(src),"-vf",vf(w,h,motion,look,transition,seconds,True,visual_fx),"-t",str(seconds),"-an","-c:v","libx264","-preset",preset,"-crf","21","-pix_fmt","yuv420p","-r","25",str(seg)]); parts.append(seg)
   for i,u in enumerate(broll):
    e=Path(u.filename or "").suffix.lower(); src=await save(u,work/f"b{i}{e}",VEXT,150*1024*1024); meta=json.loads(run(["ffprobe","-v","error","-show_entries","format=duration","-of","json",str(src)])); dur=min(12,max(2,float(meta.get("format",{}).get("duration",4) or 4))); seg=work/f"b{i}.mp4"
-   run(["ffmpeg","-y","-i",str(src),"-vf",vf(w,h,"none",look,transition,dur,False),"-t",str(dur),"-an","-c:v","libx264","-preset",preset,"-crf","21","-pix_fmt","yuv420p","-r","25",str(seg)]); parts.append(seg)
+   run(["ffmpeg","-y","-i",str(src),"-vf",vf(w,h,"none",look,transition,dur,False,visual_fx),"-t",str(dur),"-an","-c:v","libx264","-preset",preset,"-crf","21","-pix_fmt","yuv420p","-r","25",str(seg)]); parts.append(seg)
   listing=work/"concat.txt"; listing.write_text("".join("file '"+p.as_posix()+"'\n" for p in parts)); out=f"{job}_jx.mp4"; dest=OUT/out
   run(["ffmpeg","-y","-f","concat","-safe","0","-i",str(listing),"-c:v","libx264","-preset",preset,"-crf","21","-pix_fmt","yuv420p","-r","25","-an",str(dest)])
   if title.strip() or subtitle.strip():
